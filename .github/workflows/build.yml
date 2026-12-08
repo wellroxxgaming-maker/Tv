@@ -1,0 +1,58 @@
+name: Build TV Home Launcher
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # ZIP റിപ്പോയിൽ അപ്‌ലോഡ് ചെയ്താൽ അത് തനിയെ എക്സ്ട്രാക്ട് ചെയ്യും.
+      # ഫയലുകൾ നേരിട്ട് അപ്‌ലോഡ് ചെയ്താലും പ്രവർത്തിക്കും.
+      - name: Find project (extract ZIP if needed)
+        run: |
+          ZIP=$(find . -maxdepth 2 -name '*.zip' -not -path './.git/*' | head -n 1)
+          if [ -n "$ZIP" ]; then
+            echo "Extracting $ZIP"
+            mkdir -p project_src
+            unzip -q -o "$ZIP" -d project_src
+          fi
+          SETTINGS=$(find . -name 'settings.gradle' -not -path './.git/*' | head -n 1)
+          if [ -z "$SETTINGS" ]; then
+            echo "::error::settings.gradle കണ്ടെത്തിയില്ല. ZIP അല്ലെങ്കിൽ പ്രോജക്റ്റ് ഫയലുകൾ റിപ്പോയിൽ ഉണ്ടോ എന്ന് നോക്കുക."
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          echo "Project folder: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-34 build-tools;34.0.0
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tvhome-launcher-apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
